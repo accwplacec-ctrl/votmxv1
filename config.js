@@ -6,10 +6,14 @@ require('dotenv').config();
 
 module.exports = {
   // --- Kết nối server ---
-  SERVER_HOST: 'localhost',
-  SERVER_PORT: 25565,
+  SERVER_HOST: 'jjjggdffgg.aternos.me',
+  SERVER_PORT: 34242,
   BOT_USERNAME: 'GuardBot_AI',
-  MC_VERSION: '1.20.1',
+  // Server đang chạy 26.2. mineflayer chính thức mới hỗ trợ ổn định tới 1.21.11,
+  // bản 26.x vẫn có bug đã biết (có thể bị kick ngay sau khi login do lỗi giải mã gói tin).
+  // Nếu '26.2' làm mineflayer báo "unsupported protocol version", đổi thành false
+  // để nó tự dò phiên bản qua ping server.
+  MC_VERSION: '26.2',
 
   // --- API trung gian Colab (đọc từ .env, dễ đổi khi ngrok restart) ---
   COLAB_API_URL: process.env.COLAB_API_URL || 'https://your-ngrok-url.ngrok-free.app',
