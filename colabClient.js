@@ -73,10 +73,23 @@ async function getManualChatQueue() {
   }
 }
 
+// Lấy lệnh hành động thủ công (nếu có) mà người dùng vừa ra lệnh trên Colab.
+// Lệnh này có ưu tiên CAO HƠN quyết định của model — bot làm ngay, không hỏi model trước.
+async function getPendingCommand() {
+  try {
+    const res = await axios.get(`${COLAB_API_URL}/command`, { timeout: 8000 });
+    return res.data.command || null; // null nếu không có lệnh nào đang chờ
+  } catch (err) {
+    logger.error(`Lấy lệnh thủ công thất bại: ${err.message}`);
+    return null;
+  }
+}
+
 module.exports = {
   getDecision,
   waitForChatApproval,
   requestChatApproval,
   sendStatusWebhook,
   getManualChatQueue,
+  getPendingCommand,
 };
