@@ -8,7 +8,7 @@ const { pathfinder, Movements } = require('mineflayer-pathfinder');
 const config = require('./config');
 const logger = require('./logger');
 const { buildContext, pushRecentAction } = require('./perception');
-const { getDecision, sendStatusWebhook, getManualChatQueue } = require('./colabClient');
+const { getDecision, sendStatusWebhook, getManualChatQueue, getPendingCommand } = require('./colabClient');
 const { moveTo, randomPatrolPoint, guardLook } = require('./movement');
 const { attackMob, fleeFrom } = require('./combat');
 const { friendlyGreeting, handleChatAction } = require('./social');
@@ -122,6 +122,16 @@ async function tick() {
     await fleeFrom(bot, closePlayer.position, false);
     pushRecentAction('flee_player');
     return;
+  }
+
+  // 3B) LỆNH THỦ CÔNG từ Colab — ưu tiên cao hơn quyết định của model,
+  // nhưng vẫn dưới Safe Mode/FLEE (an toàn luôn được ưu tiên số 1).
+  const command = await getPendingCommand();
+  if (command) {
+    logger.state(`Lệnh thủ công từ Colab: ${JSON.stringify(command)}`);
+    await dispatch(command);
+    pushRecentAction('manual_command');
+    return; // không hỏi model trong lượt này nữa
   }
 
   // 4) Player lạ ở khoảng cách gần nhưng chưa đe doạ -> chào thân thiện
