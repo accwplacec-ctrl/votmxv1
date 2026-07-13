@@ -13,7 +13,7 @@ module.exports = {
   // bản 26.x vẫn có bug đã biết (có thể bị kick ngay sau khi login do lỗi giải mã gói tin).
   // Nếu '26.2' làm mineflayer báo "unsupported protocol version", đổi thành false
   // để nó tự dò phiên bản qua ping server.
-  MC_VERSION: '26.2',
+  MC_VERSION: '1.20.1',
 
   // --- API trung gian Colab (đọc từ .env, dễ đổi khi ngrok restart) ---
   COLAB_API_URL: process.env.COLAB_API_URL || 'https://your-ngrok-url.ngrok-free.app',
