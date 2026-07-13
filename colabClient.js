@@ -85,6 +85,36 @@ async function getPendingCommand() {
   }
 }
 
+// Xin Colab/Gemini gợi ý 1 câu chat NGẪU NHIÊN (bot tự buột miệng nói khi rảnh).
+// Trả về chuỗi tin nhắn, hoặc null nếu Colab quyết định không nói gì lần này.
+async function getRandomChat(context) {
+  try {
+    const res = await axios.post(`${COLAB_API_URL}/random-chat`, context, {
+      timeout: 15000,
+    });
+    return res.data.message || null;
+  } catch (err) {
+    logger.error(`Gọi Colab /random-chat thất bại: ${err.message}`);
+    return null;
+  }
+}
+
+// Gửi tin nhắn 1 player vừa chat lên Colab/Gemini để hỏi xem CÓ NÊN trả lời không,
+// và nếu có thì nội dung trả lời là gì. Trả về chuỗi trả lời, hoặc null nếu không cần trả lời.
+async function getChatReply(username, message, context) {
+  try {
+    const res = await axios.post(
+      `${COLAB_API_URL}/chat-reply`,
+      { username, message, context },
+      { timeout: 15000 }
+    );
+    return res.data.reply || null;
+  } catch (err) {
+    logger.error(`Gọi Colab /chat-reply thất bại: ${err.message}`);
+    return null;
+  }
+}
+
 module.exports = {
   getDecision,
   waitForChatApproval,
@@ -92,4 +122,6 @@ module.exports = {
   sendStatusWebhook,
   getManualChatQueue,
   getPendingCommand,
+  getRandomChat,
+  getChatReply,
 };
