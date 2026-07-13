@@ -38,6 +38,13 @@ module.exports = {
   WEBHOOK_INTERVAL_MS: 5 * 60 * 1000, // mỗi 5 phút
   CHILL_DURATION_MS: 5 * 60 * 1000,
 
+  // --- Chat ngẫu nhiên (bot tự buột miệng nói, vẫn phải qua duyệt Colab) ---
+  RANDOM_CHAT_MIN_MS: 5 * 60 * 1000, // ít nhất 5 phút mới ngẫu nhiên chat 1 lần
+  RANDOM_CHAT_MAX_MS: 15 * 60 * 1000, // nhiều nhất 15 phút
+
+  // --- Trả lời chat của player (vẫn phải qua duyệt Colab) ---
+  CHAT_REPLY_COOLDOWN_MS: 8000, // chống spam gọi Colab khi player gõ liên tục
+
   // --- Danh sách mob nguy hiểm cần quét ---
   DANGEROUS_MOBS: ['creeper', 'zombie', 'skeleton', 'spider'],
 
