@@ -21,14 +21,29 @@ let greetedPlayers = new Set(); // tránh chào đi chào lại liên tục cùn
 let usedFallbackVersion = false; // đã thử version:false (tự dò) hay chưa
 
 function createBot() {
-  bot = mineflayer.createBot({
-    host: config.SERVER_HOST,
-    port: config.SERVER_PORT,
-    username: config.BOT_USERNAME,
-    // Nếu MC_VERSION cấu hình (vd '26.2') bị mineflayer từ chối ngay từ lần đầu,
-    // lần kết nối lại sẽ tự chuyển sang false để nó tự dò version qua ping server.
-    version: usedFallbackVersion ? false : config.MC_VERSION,
-  });
+  try {
+    bot = mineflayer.createBot({
+      host: config.SERVER_HOST,
+      port: config.SERVER_PORT,
+      username: config.BOT_USERNAME,
+      // Nếu MC_VERSION cấu hình (vd '26.2') bị mineflayer từ chối ngay từ lần đầu,
+      // lần kết nối lại sẽ tự chuyển sang false để nó tự dò version qua ping server.
+      version: usedFallbackVersion ? false : config.MC_VERSION,
+    });
+  } catch (err) {
+    // mineflayer/minecraft-protocol ném lỗi ĐỒNG BỘ ngay tại createBot() khi
+    // version không được hỗ trợ, không bắn qua event 'error' -> phải bắt ở đây.
+    logger.error(`createBot() lỗi ngay lập tức: ${err.message}`);
+    if (!usedFallbackVersion) {
+      logger.error('Chuyển sang version: false (tự dò qua ping server) và thử lại ngay.');
+      usedFallbackVersion = true;
+      setTimeout(createBot, 3000);
+    } else {
+      logger.error('Đã thử cả version tự dò vẫn lỗi -> thử lại sau 15 giây.');
+      setTimeout(createBot, 15000);
+    }
+    return;
+  }
 
   bot.loadPlugin(pathfinder);
 
