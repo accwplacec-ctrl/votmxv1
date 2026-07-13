@@ -61,4 +61,22 @@ async function sendStatusWebhook(summary) {
   }
 }
 
-module.exports = { getDecision, waitForChatApproval, requestChatApproval, sendStatusWebhook };
+// Lấy các tin nhắn người dùng tự gõ trên Colab (độc lập với luồng quyết định Gemini),
+// không cần duyệt vì chính người dùng đã chủ động gõ và gửi.
+async function getManualChatQueue() {
+  try {
+    const res = await axios.get(`${COLAB_API_URL}/manual-chat-queue`, { timeout: 8000 });
+    return res.data.messages || [];
+  } catch (err) {
+    logger.error(`Lấy hàng đợi chat thủ công thất bại: ${err.message}`);
+    return [];
+  }
+}
+
+module.exports = {
+  getDecision,
+  waitForChatApproval,
+  requestChatApproval,
+  sendStatusWebhook,
+  getManualChatQueue,
+};
