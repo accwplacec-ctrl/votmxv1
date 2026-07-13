@@ -8,7 +8,14 @@ const { pathfinder, Movements } = require('mineflayer-pathfinder');
 const config = require('./config');
 const logger = require('./logger');
 const { buildContext, pushRecentAction } = require('./perception');
-const { getDecision, sendStatusWebhook, getManualChatQueue, getPendingCommand } = require('./colabClient');
+const {
+  getDecision,
+  sendStatusWebhook,
+  getManualChatQueue,
+  getPendingCommand,
+  getRandomChat,
+  getChatReply,
+} = require('./colabClient');
 const { moveTo, randomPatrolPoint, guardLook } = require('./movement');
 const { attackMob, fleeFrom } = require('./combat');
 const { friendlyGreeting, handleChatAction } = require('./social');
@@ -19,6 +26,8 @@ let bot;
 let running = false; // tránh chạy chồng nhiều vòng quyết định cùng lúc
 let greetedPlayers = new Set(); // tránh chào đi chào lại liên tục cùng 1 player
 let usedFallbackVersion = false; // đã thử version:false (tự dò) hay chưa
+let lastReplyCallAt = 0; // chống spam gọi Colab /chat-reply khi player gõ liên tục
+let randomChatTimer = null; // handle của setTimeout chat ngẫu nhiên, để clear khi mất kết nối
 
 function createBot() {
   try {
@@ -55,6 +64,28 @@ function createBot() {
     startPerceptionLoop();
     startWebhookLoop();
     startManualChatLoop();
+    startRandomChatLoop();
+  });
+
+  // -------------------- TRẢ LỜI CHAT CỦA PLAYER --------------------
+  // Mọi tin nhắn trong chat server (kể cả không nhắm vào bot) đều được gửi lên
+  // Colab/Gemini để hỏi "có nên trả lời không". Nếu có, câu trả lời vẫn phải
+  // đi qua hàng đợi duyệt thủ công (handleChatAction) y như action "chat" bình thường.
+  bot.on('chat', async (username, message) => {
+    if (!bot.username || username === bot.username) return; // bỏ qua tin nhắn của chính bot
+    const now = Date.now();
+    if (now - lastReplyCallAt < config.CHAT_REPLY_COOLDOWN_MS) return; // chống spam gọi Colab
+    lastReplyCallAt = now;
+    try {
+      const context = buildContext(bot);
+      const reply = await getChatReply(username, message, context);
+      if (reply) {
+        logger.chat(`Colab đề xuất trả lời "${username}" ("${message}"): "${reply}" — đang chờ duyệt...`);
+        await handleChatAction(bot, reply);
+      }
+    } catch (err) {
+      logger.error(`Lỗi khi xử lý trả lời chat: ${err.message}`);
+    }
   });
 
   bot.on('death', async () => {
@@ -67,11 +98,13 @@ function createBot() {
 
   bot.on('kicked', (reason) => {
     logger.error(`Bị kick: ${reason}. Kết nối lại sau 10 giây...`);
+    if (randomChatTimer) clearTimeout(randomChatTimer);
     setTimeout(createBot, 10000);
   });
 
   bot.on('end', () => {
     logger.error('Mất kết nối. Kết nối lại sau 10 giây...');
+    if (randomChatTimer) clearTimeout(randomChatTimer);
     setTimeout(createBot, 10000);
   });
 
@@ -238,6 +271,34 @@ function startManualChatLoop() {
       logger.error(`Lỗi trong vòng lặp chat thủ công: ${err.message}`);
     }
   }, 5000);
+}
+
+// -------------------- CHAT NGẪU NHIÊN --------------------
+// Bot thỉnh thoảng tự "buột miệng" nói gì đó (thời tiết, tuần tra, cảm nhận...).
+// Khoảng cách giữa 2 lần là ngẫu nhiên trong [RANDOM_CHAT_MIN_MS, RANDOM_CHAT_MAX_MS],
+// và câu chat vẫn phải qua hàng đợi duyệt thủ công ở Colab như mọi action chat khác.
+function startRandomChatLoop() {
+  scheduleNextRandomChat();
+}
+
+function scheduleNextRandomChat() {
+  const range = config.RANDOM_CHAT_MAX_MS - config.RANDOM_CHAT_MIN_MS;
+  const delay = config.RANDOM_CHAT_MIN_MS + Math.random() * range;
+
+  randomChatTimer = setTimeout(async () => {
+    try {
+      const context = buildContext(bot);
+      const message = await getRandomChat(context);
+      if (message) {
+        logger.chat(`Colab đề xuất chat ngẫu nhiên: "${message}" — đang chờ duyệt...`);
+        await handleChatAction(bot, message);
+      }
+    } catch (err) {
+      logger.error(`Lỗi chat ngẫu nhiên: ${err.message}`);
+    } finally {
+      scheduleNextRandomChat(); // luôn lên lịch tiếp, kể cả khi lỗi hoặc bị từ chối
+    }
+  }, delay);
 }
 
 createBot();
