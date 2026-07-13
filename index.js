@@ -8,7 +8,7 @@ const { pathfinder, Movements } = require('mineflayer-pathfinder');
 const config = require('./config');
 const logger = require('./logger');
 const { buildContext, pushRecentAction } = require('./perception');
-const { getDecision, sendStatusWebhook } = require('./colabClient');
+const { getDecision, sendStatusWebhook, getManualChatQueue } = require('./colabClient');
 const { moveTo, randomPatrolPoint, guardLook } = require('./movement');
 const { attackMob, fleeFrom } = require('./combat');
 const { friendlyGreeting, handleChatAction } = require('./social');
@@ -18,24 +18,28 @@ const { autoEat, autoEquip, checkSafeMode } = require('./safety');
 let bot;
 let running = false; // tránh chạy chồng nhiều vòng quyết định cùng lúc
 let greetedPlayers = new Set(); // tránh chào đi chào lại liên tục cùng 1 player
+let usedFallbackVersion = false; // đã thử version:false (tự dò) hay chưa
 
 function createBot() {
   bot = mineflayer.createBot({
     host: config.SERVER_HOST,
     port: config.SERVER_PORT,
     username: config.BOT_USERNAME,
-    version: config.MC_VERSION,
+    // Nếu MC_VERSION cấu hình (vd '26.2') bị mineflayer từ chối ngay từ lần đầu,
+    // lần kết nối lại sẽ tự chuyển sang false để nó tự dò version qua ping server.
+    version: usedFallbackVersion ? false : config.MC_VERSION,
   });
 
   bot.loadPlugin(pathfinder);
 
   bot.once('spawn', () => {
-    logger.info('Bot đã spawn vào server.');
+    logger.info(`Bot đã spawn vào server (version dùng: ${usedFallbackVersion ? 'tự dò' : config.MC_VERSION}).`);
     const movements = new Movements(bot);
     bot.pathfinder.setMovements(movements);
 
     startPerceptionLoop();
     startWebhookLoop();
+    startManualChatLoop();
   });
 
   bot.on('death', async () => {
@@ -58,6 +62,11 @@ function createBot() {
 
   bot.on('error', (err) => {
     logger.error(`Lỗi bot: ${err.message}`);
+    // Nếu lỗi liên quan tới version không được hỗ trợ, lần sau tự chuyển sang tự dò.
+    if (!usedFallbackVersion && /version|protocol/i.test(err.message)) {
+      logger.error('Nghi ngờ lỗi do version -> lần kết nối lại sẽ dùng version: false (tự dò).');
+      usedFallbackVersion = true;
+    }
   });
 }
 
@@ -181,6 +190,20 @@ function startWebhookLoop() {
       time: new Date().toISOString(),
     });
   }, config.WEBHOOK_INTERVAL_MS);
+}
+
+// -------------------- CHAT THỦ CÔNG TỪ COLAB --------------------
+// Người dùng có thể tự gõ tin nhắn trên Colab bất kỳ lúc nào, độc lập
+// với luồng quyết định của Gemini. Không cần duyệt vì chính người dùng
+// đã chủ động gõ và gửi rồi.
+function startManualChatLoop() {
+  setInterval(async () => {
+    const messages = await getManualChatQueue();
+    for (const msg of messages) {
+      bot.chat(msg);
+      logger.chat(`Gửi tin nhắn thủ công từ Colab: "${msg}"`);
+    }
+  }, 5000);
 }
 
 createBot();
