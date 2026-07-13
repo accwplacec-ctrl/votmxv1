@@ -21,9 +21,9 @@ module.exports = {
   APPROVAL_TIMEOUT_MS: 20000, // chờ duyệt chat tối đa 20s trước khi bỏ qua
 
   // --- Toạ độ quan trọng ---
-  HOME_POS: { x: 100, y: 64, z: -200 },
+  HOME_POS: { x: 0, y: 64, z: 0 },
   BED_POS: { x: 102, y: 65, z: -198 },
-  CHILL_POS: { x: 105, y: 68, z: -205 },
+  CHILL_POS: { x: 1, y: 68, z: -2 },
 
   // --- Bán kính tuần tra ---
   PATROL_RADIUS_DAY: 32,
