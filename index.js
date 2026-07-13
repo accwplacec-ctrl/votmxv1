@@ -1,0 +1,186 @@
+// ============================================================
+// BƯỚC 10: FILE CHÍNH - GHÉP TẤT CẢ CÁC MODULE LẠI
+// Luồng chạy: Perception -> (Safe Mode? / FLEE ưu tiên?) ->
+//             Decision (Colab/Gemini) -> Dispatch action theo state
+// ============================================================
+const mineflayer = require('mineflayer');
+const { pathfinder, Movements } = require('mineflayer-pathfinder');
+const config = require('./config');
+const logger = require('./logger');
+const { buildContext, pushRecentAction } = require('./perception');
+const { getDecision, sendStatusWebhook } = require('./colabClient');
+const { moveTo, randomPatrolPoint, guardLook } = require('./movement');
+const { attackMob, fleeFrom } = require('./combat');
+const { friendlyGreeting, handleChatAction } = require('./social');
+const { doSleep, doChill } = require('./restBehaviors');
+const { autoEat, autoEquip, checkSafeMode } = require('./safety');
+
+let bot;
+let running = false; // tránh chạy chồng nhiều vòng quyết định cùng lúc
+let greetedPlayers = new Set(); // tránh chào đi chào lại liên tục cùng 1 player
+
+function createBot() {
+  bot = mineflayer.createBot({
+    host: config.SERVER_HOST,
+    port: config.SERVER_PORT,
+    username: config.BOT_USERNAME,
+    version: config.MC_VERSION,
+  });
+
+  bot.loadPlugin(pathfinder);
+
+  bot.once('spawn', () => {
+    logger.info('Bot đã spawn vào server.');
+    const movements = new Movements(bot);
+    bot.pathfinder.setMovements(movements);
+
+    startPerceptionLoop();
+    startWebhookLoop();
+  });
+
+  bot.on('death', async () => {
+    logger.error('Bot đã chết. Hồi sinh sau 3 giây...');
+    await new Promise((r) => setTimeout(r, 3000));
+    try {
+      bot.chat('/home');
+    } catch (e) {}
+  });
+
+  bot.on('kicked', (reason) => {
+    logger.error(`Bị kick: ${reason}. Kết nối lại sau 10 giây...`);
+    setTimeout(createBot, 10000);
+  });
+
+  bot.on('end', () => {
+    logger.error('Mất kết nối. Kết nối lại sau 10 giây...');
+    setTimeout(createBot, 10000);
+  });
+
+  bot.on('error', (err) => {
+    logger.error(`Lỗi bot: ${err.message}`);
+  });
+}
+
+// -------------------- VÒNG LẶP PERCEPTION + DECISION --------------------
+function startPerceptionLoop() {
+  setInterval(async () => {
+    if (running) return; // đang xử lý vòng trước, bỏ qua vòng này
+    running = true;
+    try {
+      await tick();
+    } catch (err) {
+      logger.error(`Lỗi trong vòng lặp chính: ${err.message}`);
+    } finally {
+      running = false;
+    }
+  }, config.PERCEPTION_INTERVAL_MS);
+}
+
+async function tick() {
+  // 1) Tự động ăn / trang bị trước khi làm gì khác
+  await autoEat(bot);
+  await autoEquip(bot);
+
+  // 2) Safe Mode có mức ưu tiên tuyệt đối
+  if (checkSafeMode(bot)) return;
+
+  const context = buildContext(bot);
+
+  // 3) FLEE ưu tiên cao: creeper hoặc player lạ đến rất gần
+  const creeper = context.dangerousMobs.find((m) => m.name.includes('creeper') && m.distance < 8);
+  if (creeper) {
+    await fleeFrom(bot, creeper.position, context.health < 10);
+    pushRecentAction('flee_creeper');
+    return;
+  }
+  const closePlayer = context.strangePlayers.find((p) => p.distance < 5);
+  if (closePlayer) {
+    await fleeFrom(bot, closePlayer.position, false);
+    pushRecentAction('flee_player');
+    return;
+  }
+
+  // 4) Player lạ ở khoảng cách gần nhưng chưa đe doạ -> chào thân thiện
+  const nearbyPlayer = context.strangePlayers.find((p) => p.distance >= 5 && p.distance <= 12);
+  if (nearbyPlayer && !greetedPlayers.has(nearbyPlayer.name)) {
+    greetedPlayers.add(nearbyPlayer.name);
+    setTimeout(() => greetedPlayers.delete(nearbyPlayer.name), 60000); // reset sau 1 phút
+    await friendlyGreeting(bot);
+    // không return: tiếp tục hành động dang dở bên dưới (không gọi decision riêng)
+  }
+
+  // 5) Gọi Gemini/Colab để quyết định
+  const decision = await getDecision(context);
+  if (!decision) return;
+
+  logger.state(`State: ${decision.state} | Thought: ${decision.thought}`);
+  await dispatch(decision);
+}
+
+// -------------------- DISPATCH THEO STATE / ACTION --------------------
+async function dispatch(decision) {
+  const { state, action } = decision;
+  if (!action) return;
+
+  switch (state) {
+    case 'ATTACK': {
+      const context = buildContext(bot);
+      const target = context.dangerousMobs[0];
+      if (target) {
+        await attackMob(bot, target);
+        pushRecentAction('attack');
+      }
+      break;
+    }
+    case 'SLEEP':
+      await doSleep(bot);
+      pushRecentAction('sleep');
+      break;
+    case 'PATROL': {
+      const isNight = bot.time.timeOfDay >= 13000 && bot.time.timeOfDay <= 23000;
+      const point = action.target
+        ? { x: action.target[0], y: action.target[1], z: action.target[2] }
+        : randomPatrolPoint(isNight);
+      await moveTo(bot, point, 1);
+      await guardLook(bot);
+      pushRecentAction('patrol');
+      break;
+    }
+    case 'CHILL':
+      await doChill(bot);
+      pushRecentAction('chill');
+      break;
+    case 'FLEE': {
+      const context = buildContext(bot);
+      const danger = context.dangerousMobs[0] || context.strangePlayers[0];
+      if (danger) await fleeFrom(bot, danger.position, context.health < 10);
+      pushRecentAction('flee');
+      break;
+    }
+    default:
+      logger.error(`State không xác định: ${state}`);
+  }
+
+  // Xử lý action.type = "chat" độc lập với state, luôn cần duyệt thủ công
+  if (action.type === 'chat') {
+    await handleChatAction(bot, action.target);
+  } else if (action.type === 'use_bed') {
+    await doSleep(bot);
+  } else if (action.type === 'move_to' && Array.isArray(action.target)) {
+    await moveTo(bot, { x: action.target[0], y: action.target[1], z: action.target[2] });
+  }
+}
+
+// -------------------- WEBHOOK ĐỊNH KỲ --------------------
+function startWebhookLoop() {
+  setInterval(() => {
+    sendStatusWebhook({
+      health: bot.health,
+      food: bot.food,
+      position: bot.entity.position,
+      time: new Date().toISOString(),
+    });
+  }, config.WEBHOOK_INTERVAL_MS);
+}
+
+createBot();

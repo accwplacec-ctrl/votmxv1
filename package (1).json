@@ -1,0 +1,15 @@
+{
+  "name": "guardbot-ai",
+  "version": "1.0.0",
+  "description": "Bot Mineflayer tuan tra kiem chunk loader, tich hop Gemini qua Colab",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "axios": "^1.18.1",
+    "dotenv": "^16.6.1",
+    "mineflayer": "^4.37.1",
+    "mineflayer-pathfinder": "^2.4.5"
+  }
+}
