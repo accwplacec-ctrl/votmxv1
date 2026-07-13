@@ -213,10 +213,19 @@ function startWebhookLoop() {
 // đã chủ động gõ và gửi rồi.
 function startManualChatLoop() {
   setInterval(async () => {
-    const messages = await getManualChatQueue();
-    for (const msg of messages) {
-      bot.chat(msg);
-      logger.chat(`Gửi tin nhắn thủ công từ Colab: "${msg}"`);
+    try {
+      if (typeof getManualChatQueue !== 'function') {
+        logger.error('getManualChatQueue chưa tồn tại trong colabClient.js — kiểm tra lại file đã push lên đúng chưa.');
+        return;
+      }
+      const messages = await getManualChatQueue();
+      for (const msg of messages) {
+        bot.chat(msg);
+        logger.chat(`Gửi tin nhắn thủ công từ Colab: "${msg}"`);
+      }
+    } catch (err) {
+      // Không để lỗi ở đây làm sập cả bot — chỉ log lại rồi bỏ qua vòng này.
+      logger.error(`Lỗi trong vòng lặp chat thủ công: ${err.message}`);
     }
   }, 5000);
 }
